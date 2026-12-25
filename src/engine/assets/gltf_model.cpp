@@ -45,14 +45,25 @@ std::string LowerCopy(std::string_view text) {
 }
 
 std::string Unescape(std::string_view uri) {
+    auto hex = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
     std::string out;
+    out.reserve(uri.size());
     for (size_t i = 0; i < uri.size(); ++i) {
         if (uri[i] == '%' && i + 2 < uri.size()) {
-            out += static_cast<char>(std::stoi(std::string(uri.substr(i + 1, 2)), nullptr, 16));
-            i += 2;
-        } else {
-            out += uri[i];
+            const int hi = hex(uri[i + 1]);
+            const int lo = hex(uri[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                out += static_cast<char>((hi << 4) | lo);
+                i += 2;
+                continue;
+            }
         }
+        out += uri[i];
     }
     return out;
 }
@@ -162,18 +173,28 @@ private:
     }
 
     std::optional<std::span<const uint8_t>> View(int index, size_t* stride = nullptr) const {
+        if (index < 0) return std::nullopt;
         const json::Value* views = doc_.Find("bufferViews");
         const json::Value* view = views ? views->At(static_cast<size_t>(index)) : nullptr;
         if (!view) return std::nullopt;
-        const size_t buffer = static_cast<size_t>(view->Number("buffer", -1));
-        const size_t offset = static_cast<size_t>(view->Number("byteOffset", 0));
-        const size_t length = static_cast<size_t>(view->Number("byteLength", 0));
-        if (buffer >= buffers_.size() || offset + length > buffers_[buffer].size()) return std::nullopt;
-        if (stride) *stride = static_cast<size_t>(view->Number("byteStride", 0));
+        const double raw_buf = view->Number("buffer", -1);
+        const double raw_off = view->Number("byteOffset", 0);
+        const double raw_len = view->Number("byteLength", 0);
+        const double raw_stride = view->Number("byteStride", 0);
+        if (!std::isfinite(raw_buf) || raw_buf < 0 || !std::isfinite(raw_off) || raw_off < 0 ||
+            !std::isfinite(raw_len) || raw_len < 0 || !std::isfinite(raw_stride) || raw_stride < 0) {
+            return std::nullopt;
+        }
+        const size_t buffer = static_cast<size_t>(raw_buf);
+        const size_t offset = static_cast<size_t>(raw_off);
+        const size_t length = static_cast<size_t>(raw_len);
+        if (buffer >= buffers_.size() || offset > buffers_[buffer].size() || length > buffers_[buffer].size() - offset) return std::nullopt;
+        if (stride) *stride = static_cast<size_t>(raw_stride);
         return std::span<const uint8_t>(buffers_[buffer].data() + offset, length);
     }
 
     bool Accessor(int index, std::vector<float>& out, int& components) const {
+        if (index < 0) return false;
         const json::Value* accessors = doc_.Find("accessors");
         const json::Value* a = accessors ? accessors->At(static_cast<size_t>(index)) : nullptr;
         if (!a) return false;
@@ -181,7 +202,9 @@ private:
         const auto kind = kComponents.find(a->String("type"));
         if (kind == kComponents.end()) return false;
         components = kind->second;
-        const size_t count = static_cast<size_t>(a->Number("count", 0));
+        const double raw_count = a->Number("count", 0);
+        if (!std::isfinite(raw_count) || raw_count < 0 || raw_count > 1e8) return false;
+        const size_t count = static_cast<size_t>(raw_count);
         const int type = static_cast<int>(a->Number("componentType", 0));
         const bool normalized = a->Bool("normalized", false);
         size_t size = 0;
@@ -191,16 +214,24 @@ private:
         case 5125: case 5126: size = 4; break;
         default: return false;
         }
-        out.assign(count * static_cast<size_t>(components), 0.0f);
+        const size_t comp = static_cast<size_t>(components);
+        if (count > out.max_size() / comp) return false;
+        out.assign(count * comp, 0.0f);
         const json::Value* view_index = a->Find("bufferView");
         if (!view_index) return true;
         size_t stride = 0;
         const auto view = View(static_cast<int>(view_index->number), &stride);
         if (!view) return false;
-        const size_t element = size * static_cast<size_t>(components);
+        const size_t element = size * comp;
         if (stride == 0) stride = element;
-        const size_t offset = static_cast<size_t>(a->Number("byteOffset", 0));
-        if (count > 0 && offset + (count - 1) * stride + element > view->size()) return false;
+        const double raw_offset = a->Number("byteOffset", 0);
+        if (!std::isfinite(raw_offset) || raw_offset < 0) return false;
+        const size_t offset = static_cast<size_t>(raw_offset);
+        if (count > 0) {
+            if (offset > view->size() || element > view->size() - offset) return false;
+            const size_t avail = view->size() - offset - element;
+            if (stride > 0 && count - 1 > avail / stride) return false;
+        }
         for (size_t i = 0; i < count; ++i) {
             const uint8_t* p = view->data() + offset + i * stride;
             for (int c = 0; c < components; ++c, p += size) {

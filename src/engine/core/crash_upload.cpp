@@ -168,7 +168,8 @@ void PreserveCrashLog(const std::filesystem::path& log_path) {
     for (const std::filesystem::path& dump : Dumps(dir)) {
         std::filesystem::path log = dump;
         log.replace_extension(".log");
-        if (Exists(log)) continue;
+        if (std::filesystem::exists(std::filesystem::symlink_status(log, ec))) continue;
+        if (std::filesystem::is_symlink(std::filesystem::symlink_status(log_path, ec))) continue;
         if (session_log.find(pt::os::PathToUtf8(dump.filename())) == std::string::npos) continue;
         const auto dump_time = std::filesystem::last_write_time(dump, ec);
         if (ec || log_time < dump_time - std::chrono::minutes(1)) continue;

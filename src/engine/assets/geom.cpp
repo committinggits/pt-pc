@@ -73,7 +73,8 @@ uint32_t PolyMaterial(const GroupContext& group, uint16_t info) {
 }
 
 void ReadShapes(const Reader& r, size_t shape, int depth, GroupContext& group, std::vector<GeomTriangle>& out) {
-    while (depth < 8 && shape + 0x20 <= r.data.size()) {
+    size_t steps = 0;
+    while (depth < 8 && shape <= r.data.size() && 0x20 <= r.data.size() - shape) {
         const uint32_t word = r.At<uint32_t>(shape);
         const uint32_t type = word & 0xF;
         const uint32_t flags = (word >> 4) & 0xFFFFF;
@@ -116,7 +117,14 @@ void ReadShapes(const Reader& r, size_t shape, int depth, GroupContext& group, s
         if (next == 0 || depth == 0) {
             break;
         }
-        shape += static_cast<ptrdiff_t>(next) * 16;
+        const ptrdiff_t step = static_cast<ptrdiff_t>(next) * 16;
+        if (step < 0 ? static_cast<size_t>(-step) > shape : static_cast<size_t>(step) >= r.data.size() - shape) {
+            break;
+        }
+        shape += static_cast<size_t>(step);
+        if (++steps >= 1048576u) {
+            break;
+        }
     }
 }
 
