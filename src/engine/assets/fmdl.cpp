@@ -18,7 +18,7 @@ struct Reader {
     template <typename T>
     T At(size_t offset) const {
         T value{};
-        if (offset + sizeof(T) <= data.size()) {
+        if (offset <= data.size() && sizeof(T) <= data.size() - offset) {
             std::memcpy(&value, data.data() + offset, sizeof(T));
         }
         return value;
@@ -83,8 +83,9 @@ bool LoadFmdl(std::span<const uint8_t> bytes, const std::string& name, FmdlModel
         const uint16_t length = r.At<uint16_t>(rec + 2);
         const uint32_t offset = r.At<uint32_t>(rec + 4);
         const size_t start = string_buffer + offset;
-        strings.emplace_back(start + length <= bytes.size() ? std::string(reinterpret_cast<const char*>(bytes.data() + start), length)
-                                                            : std::string());
+        strings.emplace_back(start <= bytes.size() && length <= bytes.size() - start
+                                 ? std::string(reinterpret_cast<const char*>(bytes.data() + start), length)
+                                 : std::string());
     }
     auto str = [&](uint16_t index) { return index < strings.size() ? strings[index] : std::string(); };
 
@@ -98,8 +99,9 @@ bool LoadFmdl(std::span<const uint8_t> bytes, const std::string& name, FmdlModel
         if (i == 0) {
             const uint32_t size = r.At<uint32_t>(rec + 4);
             const size_t base = file_buffers.back().second;
-            out.raw_positions.reserve(size / 12);
-            for (uint32_t v = 0; v + 12 <= size; v += 12) {
+            const size_t avail = base <= bytes.size() ? std::min<size_t>(size, bytes.size() - base) : 0;
+            out.raw_positions.reserve(avail / 12);
+            for (size_t v = 0; v + 12 <= avail; v += 12) {
                 out.raw_positions.emplace_back(r.At<float>(base + v), r.At<float>(base + v + 4), r.At<float>(base + v + 8));
             }
         }

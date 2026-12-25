@@ -150,19 +150,20 @@ bool SDLCALL OnWindowsMessage(void*, MSG* msg) {
 #endif
 
 #ifndef _WIN32
-void OnFatalSignal(int sig, siginfo_t* info, void*) {
-    const char* name = sig == SIGSEGV ? "SIGSEGV" : sig == SIGBUS ? "SIGBUS" : sig == SIGILL ? "SIGILL" : sig == SIGFPE ? "SIGFPE"
-                       : sig == SIGABRT ? "SIGABRT (abort)" : "signal";
+void OnFatalSignal(int sig, siginfo_t*, void*) {
+    const char* name = sig == SIGSEGV ? "crash: SIGSEGV\n" : sig == SIGBUS ? "crash: SIGBUS\n" : sig == SIGILL ? "crash: SIGILL\n"
+                       : sig == SIGFPE ? "crash: SIGFPE\n" : sig == SIGABRT ? "crash: SIGABRT (abort)\n" : "crash: fatal signal\n";
     if (g_dumping.fetch_add(1) == 0) {
-        LogError("crash: {} ({}) at address {}", name, sig, info ? info->si_addr : nullptr);
+        size_t len = 0;
+        while (name[len]) ++len;
+        const auto ignored = ::write(STDERR_FILENO, name, len);
+        (void)ignored;
         void* frames[64];
         const int count = backtrace(frames, 64);
-        if (char** lines = backtrace_symbols(frames, count)) {
-            for (int i = 0; i < count; ++i) LogError("crash: #{} {}", i, lines[i]);
-        }
-        LogExit(128 + sig, "crash");
+        backtrace_symbols_fd(frames, count, STDERR_FILENO);
+        _exit(128 + sig);
     }
-    raise(sig);
+    _exit(128 + sig);
 }
 
 void InstallFaultHandlers() {

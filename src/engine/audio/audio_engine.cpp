@@ -149,18 +149,20 @@ bool AudioOutput::Open(uint32_t sample_rate, bool surround, RenderFunction rende
                 continue;
             }
         }
+        device_id_ = device;
+        stream_ = stream;
+        channels_ = bound_app_channels;
         if (!SDL_SetAudioStreamGetCallback(stream, Callback, this)) {
             last_error = SDL_GetError();
             LogWarn("audio: could not install playback callback: {}", last_error);
+            device_id_ = 0;
+            stream_ = nullptr;
+            channels_ = 0;
             SDL_UnbindAudioStream(stream);
             SDL_DestroyAudioStream(stream);
             SDL_CloseAudioDevice(device);
             continue;
         }
-
-        device_id_ = device;
-        stream_ = stream;
-        channels_ = bound_app_channels;
         if (!SDL_ResumeAudioDevice(device_id_)) {
             last_error = SDL_GetError();
             LogError("audio: could not resume playback device (surround requested: {}, preferred channels: {}, requested channels: {}, actual channels: {}, renderer channels: {}): {}",

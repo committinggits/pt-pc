@@ -32,7 +32,12 @@ jobs:
           set -euo pipefail
           test "$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
           build_sha="$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)"
-          tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)"
+          tag_obj="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG")"
+          tag_type="$(jq -r .object.type <<<"$tag_obj")"
+          tag_sha="$(jq -r .object.sha <<<"$tag_obj")"
+          if [ "$tag_type" = "tag" ]; then
+            tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_sha" --jq .object.sha)"
+          fi
           if [ -n "$SOURCE_COMMIT" ]; then
             [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
             test "$build_sha" = "$SOURCE_COMMIT"
