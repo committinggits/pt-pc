@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <mutex>
 #include <new>
 
 #include "engine/core/log.h"
@@ -96,25 +97,35 @@ bool WaitForFreeMemory(double free_mb, int seconds) {
 
 bool MemoryLow(double low_mb, double vram_used_mb, double vram_budget_mb, double vram_fraction) {
     using clock = std::chrono::steady_clock;
+    static std::mutex lock;
     static clock::time_point last_check{};
     static clock::time_point last_log{};
     static bool low = false;
-    const clock::time_point now = clock::now();
-    if (now - last_check < std::chrono::seconds(2)) {
-        return low;
-    }
-    last_check = now;
-    const SystemMemory m = QuerySystemMemory();
-    const bool vram_low = vram_budget_mb > 0.0 && vram_used_mb > vram_budget_mb * vram_fraction;
-    low = m.free_physical_mb < low_mb || m.commit_headroom_mb < low_mb || vram_low;
-    if (low && (last_log.time_since_epoch().count() == 0 || now - last_log > std::chrono::seconds(30))) {
-        last_log = now;
-        LogMemoryStatus(vram_low ? "low on GPU memory, backing off" : "low on system memory, backing off", 0);
-        if (vram_budget_mb > 0.0) {
-            LogWarn("memory: device local {:.0f} of {:.0f} MB budget", vram_used_mb, vram_budget_mb);
+    bool should_log = false;
+    bool current_low = false;
+    {
+        std::lock_guard guard(lock);
+        const clock::time_point now = clock::now();
+        if (now - last_check < std::chrono::seconds(2)) {
+            return low;
+        }
+        last_check = now;
+        const SystemMemory m = QuerySystemMemory();
+        const bool vram_low = vram_budget_mb > 0.0 && vram_used_mb > vram_budget_mb * vram_fraction;
+        low = m.free_physical_mb < low_mb || m.commit_headroom_mb < low_mb || vram_low;
+        current_low = low;
+        if (low && (last_log.time_since_epoch().count() == 0 || now - last_log > std::chrono::seconds(30))) {
+            last_log = now;
+            should_log = true;
+        }
+        if (should_log) {
+            LogMemoryStatus(vram_low ? "low on GPU memory, backing off" : "low on system memory, backing off", 0);
+            if (vram_budget_mb > 0.0) {
+                LogWarn("memory: device local {:.0f} of {:.0f} MB budget", vram_used_mb, vram_budget_mb);
+            }
         }
     }
-    return low;
+    return current_low;
 }
 
 void InstallAllocationFailureLog() {

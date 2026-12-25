@@ -21,7 +21,7 @@ namespace {
 template <typename T>
 T Read(const std::vector<uint8_t>& data, size_t offset) {
     T value{};
-    if (offset + sizeof(T) <= data.size()) {
+    if (offset <= data.size() && sizeof(T) <= data.size() - offset) {
         std::memcpy(&value, data.data() + offset, sizeof(T));
     }
     return value;

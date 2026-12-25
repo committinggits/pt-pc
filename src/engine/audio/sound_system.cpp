@@ -90,15 +90,21 @@ PlayingId SoundSystem::PostEventId(uint32_t event_id, GameObjectId object) {
         return 0;
     }
     const PlayingId playing = engine_ ? engine_->PostEvent(event_id, object) : 0;
-    if (playing && post_observer_) {
+    if (playing) {
+        std::function<void(uint32_t, const std::optional<glm::vec3>&)> observer;
         std::optional<glm::vec3> position;
-        if (object != 0) {
+        {
             std::lock_guard lock(position_mutex_);
-            if (const auto it = positions_.find(object); it != positions_.end()) {
-                position = it->second;
+            observer = post_observer_;
+            if (observer && object != 0) {
+                if (const auto it = positions_.find(object); it != positions_.end()) {
+                    position = it->second;
+                }
             }
         }
-        post_observer_(event_id, position);
+        if (observer) {
+            observer(event_id, position);
+        }
     }
     return playing;
 }
@@ -171,9 +177,9 @@ void SoundSystem::RegisterObject(GameObjectId object, std::string_view debug_nam
 }
 
 void SoundSystem::UnregisterObject(GameObjectId object) {
-    if (post_observer_) {
+    {
         std::lock_guard lock(position_mutex_);
-        positions_.erase(object);
+        if (post_observer_) positions_.erase(object);
     }
     if (engine_) {
         engine_->UnregisterObject(object);
@@ -181,9 +187,9 @@ void SoundSystem::UnregisterObject(GameObjectId object) {
 }
 
 void SoundSystem::SetObjectTransform(GameObjectId object, const glm::vec3& position, const glm::vec3& forward) {
-    if (post_observer_) {
+    {
         std::lock_guard lock(position_mutex_);
-        positions_[object] = position;
+        if (post_observer_) positions_[object] = position;
     }
     if (engine_) {
         engine_->SetObjectTransform(object, position, forward);

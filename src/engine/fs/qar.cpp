@@ -17,12 +17,24 @@ QarArchive::~QarArchive() {
 }
 
 bool QarArchive::Open(const std::filesystem::path& path) {
+    if (file_) {
+        std::fclose(file_);
+        file_ = nullptr;
+    }
+    std::error_code size_ec;
+    const uintmax_t file_size = std::filesystem::file_size(path, size_ec);
+    if (size_ec || file_size < 0x24u) {
+        LogError("qar: cannot stat {}", pt::os::PathToUtf8(path));
+        return false;
+    }
     file_ = os::OpenFile(path, "rb");
     if (!file_) {
         LogError("qar: cannot open {}", pt::os::PathToUtf8(path));
         return false;
     }
-    os::SeekFile(file_, -0x24, SEEK_END);
+    if (!os::SeekFile(file_, -0x24, SEEK_END)) {
+        return false;
+    }
     uint8_t footer[0x24];
     if (std::fread(footer, 1, sizeof(footer), file_) != sizeof(footer)) {
         return false;
@@ -37,8 +49,15 @@ bool QarArchive::Open(const std::filesystem::path& path) {
         LogError("qar: {} has no QAR footer", pt::os::PathToUtf8(path));
         return false;
     }
-    std::vector<uint8_t> table(size_t(count) * 16);
-    os::SeekFile(file_, static_cast<long long>(table_offset16) << 4, SEEK_SET);
+    const uint64_t table_offset = static_cast<uint64_t>(table_offset16) << 4;
+    const uint64_t table_bytes = static_cast<uint64_t>(count) * 16u;
+    if (table_offset > file_size || table_bytes > file_size - table_offset) {
+        return false;
+    }
+    std::vector<uint8_t> table(static_cast<size_t>(table_bytes));
+    if (!os::SeekFile(file_, static_cast<long long>(table_offset), SEEK_SET)) {
+        return false;
+    }
     if (std::fread(table.data(), 1, table.size(), file_) != table.size()) {
         return false;
     }

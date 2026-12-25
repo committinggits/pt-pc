@@ -19,7 +19,7 @@ struct Reader {
     template <typename T>
     T At(size_t offset) const {
         T value{};
-        if (offset + sizeof(T) <= data.size()) {
+        if (offset <= data.size() && sizeof(T) <= data.size() - offset) {
             std::memcpy(&value, data.data() + offset, sizeof(T));
         }
         return value;

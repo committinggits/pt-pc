@@ -14,7 +14,7 @@ namespace {
 template <typename T>
 T ReadLe(const std::vector<uint8_t>& data, size_t offset) {
     T value{};
-    if (offset + sizeof(T) <= data.size()) {
+    if (offset <= data.size() && sizeof(T) <= data.size() - offset) {
         std::memcpy(&value, data.data() + offset, sizeof(T));
     }
     return value;
@@ -23,7 +23,7 @@ T ReadLe(const std::vector<uint8_t>& data, size_t offset) {
 std::string ReadString(const std::vector<uint8_t>& data, size_t offset) {
     const uint32_t string_offset = ReadLe<uint32_t>(data, offset);
     const uint32_t string_length = ReadLe<uint32_t>(data, offset + 8);
-    if (string_offset + size_t(string_length) > data.size()) {
+    if (string_offset > data.size() || size_t(string_length) > data.size() - string_offset) {
         return {};
     }
     return std::string(reinterpret_cast<const char*>(data.data() + string_offset), string_length);

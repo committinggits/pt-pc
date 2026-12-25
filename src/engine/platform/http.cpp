@@ -134,7 +134,7 @@ std::optional<Response> Get(const Request& request) {
     for (;;) {
         DWORD available = 0;
         if (!WinHttpQueryDataAvailable(req.h, &available) || available == 0) break;
-        if (response.body.size() + available > request.max_body) return std::nullopt;
+        if (response.body.size() > request.max_body || available > request.max_body - response.body.size()) return std::nullopt;
         const size_t at = response.body.size();
         response.body.resize(at + available);
         DWORD read = 0;
@@ -383,12 +383,17 @@ struct Sink {
 };
 size_t OnBody(char* data, size_t size, size_t count, void* user) {
     auto* sink = static_cast<Sink*>(user);
-    if (sink->response->body.size() + size * count > sink->max) {
+    if (size != 0 && count > sink->max / size) {
         sink->overflow = true;
         return 0;
     }
-    sink->response->body.append(data, size * count);
-    return size * count;
+    const size_t bytes = size * count;
+    if (sink->response->body.size() > sink->max || bytes > sink->max - sink->response->body.size()) {
+        sink->overflow = true;
+        return 0;
+    }
+    sink->response->body.append(data, bytes);
+    return bytes;
 }
 size_t OnHeader(char* data, size_t size, size_t count, void* user) {
     auto* response = static_cast<Response*>(user);
@@ -474,7 +479,7 @@ size_t OnFetchBody(char* data, size_t size, size_t count, void* user) {
     }
     if (sink->status != (request.range.empty() ? 200 : 206)) return n;
     const bool cancelled = request.cancelled && request.cancelled();
-    if (cancelled || sink->result->bytes + n > request.max_bytes || sink->total > request.max_bytes) {
+    if (cancelled || sink->result->bytes > request.max_bytes || n > request.max_bytes - sink->result->bytes || sink->total > request.max_bytes) {
         sink->failed = true;
         sink->error = cancelled ? "cancelled" : "the file is larger than expected";
         return 0;

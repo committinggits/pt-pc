@@ -52,7 +52,7 @@ std::vector<unsigned char> Payload() {
     uint64_t offset = 0, length = 0;
     std::memcpy(&offset, trailer + 8, 8);
     std::memcpy(&length, trailer + 16, 8);
-    if (std::memcmp(trailer, "PTPAYLD1", 8) != 0 || offset + length + 24 != size) throw std::runtime_error("Installer payload missing.");
+    if (std::memcmp(trailer, "PTPAYLD1", 8) != 0 || offset > size - 24 || length != size - 24 - offset) throw std::runtime_error("Installer payload missing.");
     std::vector<unsigned char> data(length);
     self.seekg(std::streamoff(offset));
     self.read(reinterpret_cast<char*>(data.data()), std::streamsize(length));
@@ -88,11 +88,13 @@ void VerifyIntegrity() {
 void MarkExecutables(const fs::path& root) {
     for (const char* name : {"pt", "pt-updater", "extractor/PT.PkgExtract", "texture-tools/realesrgan-ncnn-vulkan"}) {
         std::error_code error;
-        if (fs::is_regular_file(root / name, error)) fs::permissions(root / name, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add, error);
+        const auto st = fs::symlink_status(root / name, error);
+        if (!error && fs::is_regular_file(st)) fs::permissions(root / name, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add, error);
     }
     for (const auto& entry : fs::recursive_directory_iterator(root)) {
-        if (entry.is_regular_file() && entry.path().filename().string().find(".so") != std::string::npos) {
-            std::error_code error;
+        std::error_code error;
+        const auto st = entry.symlink_status(error);
+        if (!error && fs::is_regular_file(st) && entry.path().filename().string().find(".so") != std::string::npos) {
             fs::permissions(entry.path(), fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add, error);
         }
     }
@@ -119,12 +121,35 @@ void Extract(const fs::path& staging, const fs::path& package) {
         throw std::runtime_error("PKG extraction failed. " + details.substr(0, 600));
     }
 }
+std::string EscapeDesktopExec(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+        if (c == '\r' || c == '\n') continue;
+        if (c == '"' || c == '`' || c == '$' || c == '\\') out.push_back('\\');
+        if (c == '%') out.push_back('%');
+        out.push_back(c);
+    }
+    return out;
+}
+std::string EscapeDesktopValue(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (char c : s) {
+        if (c == '\r' || c == '\n') continue;
+        out.push_back(c);
+    }
+    return out;
+}
 void WriteDesktop(const fs::path& file, const fs::path& destination) {
+    std::error_code error;
+    const auto st = fs::symlink_status(file, error);
+    if (!error && fs::is_symlink(st)) return;
     std::ofstream out(file);
     out << "[Desktop Entry]\nType=Application\nName=" << kProduct << "\nComment=" << kProduct << "\nExec=\""
-        << (destination / "pt").string() << "\"\nPath=" << destination.string() << "\nTerminal=false\nCategories=Game;\n";
-    std::error_code error;
-    if (fs::is_regular_file(destination / "icon0.png", error)) out << "Icon=" << (destination / "icon0.png").string() << "\n";
+        << EscapeDesktopExec((destination / "pt").string()) << "\"\nPath=" << EscapeDesktopValue(destination.string())
+        << "\nTerminal=false\nCategories=Game;\n";
+    if (fs::is_regular_file(destination / "icon0.png", error)) out << "Icon=" << EscapeDesktopValue((destination / "icon0.png").string()) << "\n";
 }
 void Shortcut(const fs::path& destination) {
     const char* home = std::getenv("HOME");
@@ -133,15 +158,15 @@ void Shortcut(const fs::path& destination) {
     std::error_code error;
     fs::create_directories(dir, error);
     fs::path file = dir / (std::string(kSlug) + ".desktop");
-    if (fs::exists(file)) file = dir / (std::string(kSlug) + "-" + destination.filename().string() + ".desktop");
-    if (!fs::exists(file)) WriteDesktop(file, destination);
+    if (fs::exists(fs::symlink_status(file, error))) file = dir / (std::string(kSlug) + "-" + destination.filename().string() + ".desktop");
+    if (!fs::exists(fs::symlink_status(file, error))) WriteDesktop(file, destination);
     const fs::path desktop = fs::path(home) / "Desktop";
     if (fs::is_directory(desktop, error)) {
         fs::path link = desktop / (std::string(kProduct) + ".desktop");
-        if (fs::exists(link)) link = desktop / (std::string(kProduct) + " " + destination.filename().string() + ".desktop");
-        if (!fs::exists(link)) {
+        if (fs::exists(fs::symlink_status(link, error))) link = desktop / (std::string(kProduct) + " " + destination.filename().string() + ".desktop");
+        if (!fs::exists(fs::symlink_status(link, error))) {
             WriteDesktop(link, destination);
-            ::chmod(link.c_str(), 0755);
+            if (!fs::is_symlink(fs::symlink_status(link, error))) ::chmod(link.c_str(), 0755);
         }
     }
 }

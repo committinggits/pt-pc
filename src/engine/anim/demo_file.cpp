@@ -63,6 +63,7 @@ bool DemoStreamFile::Parse(std::vector<uint8_t> bytes, std::string* error) {
     tracks_.clear();
     actors_.clear();
     sound_chunks_ = 0;
+    end_time_ = 0.0f;
     const std::span<const uint8_t> data(bytes_);
     size_t pos = 0;
     size_t header = 0;

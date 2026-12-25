@@ -254,7 +254,10 @@ private:
 std::filesystem::path FindChild(const std::filesystem::path& dir, std::string_view lower_name, bool directory) {
     std::error_code ec;
     for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        const bool kind = directory ? it->is_directory(ec) : it->is_regular_file(ec);
+        std::error_code st_ec;
+        const auto st = it->symlink_status(st_ec);
+        if (st_ec || std::filesystem::is_symlink(st)) continue;
+        const bool kind = directory ? std::filesystem::is_directory(st) : std::filesystem::is_regular_file(st);
         if (kind && LowerCopy(Utf8(it->path().filename().u8string())) == lower_name) {
             return it->path();
         }
@@ -294,6 +297,9 @@ std::string AssetKey(std::string_view path) {
     while (i < rest.size()) {
         const size_t slash = rest.find('/', i);
         const std::string_view part = rest.substr(i, slash == std::string_view::npos ? std::string_view::npos : slash - i);
+        if (part == "..") {
+            return {};
+        }
         if (!part.empty() && part != ".") {
             if (!out.empty()) out.push_back('/');
             out.append(part);
@@ -358,7 +364,8 @@ std::vector<Mod> Discover(const std::filesystem::path& dir, std::vector<std::str
                  last;
                  !walk_ec && file != last; file.increment(walk_ec)) {
                 std::error_code file_ec;
-                if (file->is_regular_file(file_ec)) {
+                const auto st = file->symlink_status(file_ec);
+                if (!file_ec && !std::filesystem::is_symlink(st) && std::filesystem::is_regular_file(st)) {
                     mod.files.push_back(Utf8(file->path().lexically_relative(assets).generic_u8string()));
                 }
             }
