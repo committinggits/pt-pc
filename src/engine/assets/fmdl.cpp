@@ -276,7 +276,7 @@ bool LoadFmdl(std::span<const uint8_t> bytes, const std::string& name, FmdlModel
         sub.material = info.material;
         sub.skinned = info.skinned && !info.bones.empty();
         sub.group = m < group_of_mesh.size() ? group_of_mesh[m] : 0;
-        for (uint32_t i = 0; i + 2 < info.index_count; i += 3) {
+        for (size_t i = 0; i + 2 < info.index_count; i += 3) {
             const size_t at = index_data + (size_t(first_index) + i) * 2;
             const uint16_t a = r.At<uint16_t>(at);
             const uint16_t b = r.At<uint16_t>(at + 2);
