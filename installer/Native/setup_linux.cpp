@@ -440,7 +440,7 @@ int GameUpdate(int argc, char** argv) {
             uint64_t offset = 0, length = 0;
             std::memcpy(&offset, b.data() + body - 16, 8);
             std::memcpy(&length, b.data() + body - 8, 8);
-            if (offset + length + 24 != body) throw std::runtime_error("The downloaded package holds no payload.");
+            if (offset > body - 24 || length != body - 24 - offset) throw std::runtime_error("The downloaded package holds no payload.");
             return {b.data() + offset, size_t(length)};
         };
         platform.hash_file = HashFile;

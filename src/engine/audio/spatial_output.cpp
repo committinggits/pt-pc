@@ -111,7 +111,7 @@ struct SpatialOutput::Impl {
     }
 
     void Run() {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         while (running) {
             if (WaitForSingleObject(event, 100) != WAIT_OBJECT_0) continue;
             UINT32 available = 0, frames = 0;
@@ -137,7 +137,7 @@ struct SpatialOutput::Impl {
             }
             stream->EndUpdatingAudioObjects();
         }
-        CoUninitialize();
+        if (SUCCEEDED(hr)) CoUninitialize();
     }
 };
 
@@ -234,6 +234,10 @@ bool SpatialOutput::Open(uint32_t sample_rate, RenderFunction render, ObjectRend
     const HRESULT dynamic_query = s.client->GetMaxDynamicObjectCount(&dynamic);
     s.dynamic_count = object_render && SUCCEEDED(dynamic_query) ? std::min(dynamic, kMaxDynamicObjects) : 0;
     s.event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!s.event) {
+        Close();
+        return false;
+    }
     SpatialAudioObjectRenderStreamActivationParams params{};
     params.ObjectFormat = &format;
     params.StaticObjectTypeMask = mask;
